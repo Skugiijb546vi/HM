@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="ku" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LibreTV - باشترین فیلم و زنجیرەکان</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700&display=swap');
+        body { 
+            font-family: 'Tajawal', sans-serif; 
+            background-color: #0f1115; /* ڕەنگێکی تاریکی شیک (Dark Mode) */
+            color: #ffffff; 
+        }
+        .poster-hover:hover .play-overlay { opacity: 1; }
+        /* ڕێکخستنی ڤیدیۆ پلەیەر بۆ ئەوەی ڕێک بێت */
+        video::-webkit-media-controls-panel { direction: ltr; }
+    </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col">
+
+    <header class="bg-gray-900 border-b border-gray-800 p-4 sticky top-0 z-40 shadow-lg">
+        <div class="container mx-auto flex justify-between items-center">
+            <h1 class="text-3xl font-bold text-red-600 cursor-pointer" onclick="showHomePage()">LibreTV</h1>
+            <nav>
+                <button onclick="showHomePage()" class="text-gray-300 hover:text-white mx-2 font-semibold transition">سەرەتا</button>
+            </nav>
+        </div>
+    </header>
+
+    <main id="home-page" class="flex-grow container mx-auto p-4 py-8">
+        <h2 class="text-2xl font-bold mb-6 border-r-4 border-red-600 pr-3">نوێترین فیلمەکان</h2>
+        <div id="movies-grid" class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6">
+            <div class="text-gray-400 col-span-full text-center py-10">خەریکی هێنانی فیلمەکانە...</div>
+        </div>
+    </main>
+
+    <main id="player-page" class="flex-grow container mx-auto p-4 py-8 hidden">
+        <button onclick="showHomePage()" class="mb-4 bg-gray-800 hover:bg-gray-700 px-4 py-2 rounded-lg flex items-center gap-2 transition">
+            <span>&rarr;</span> گەڕانەوە بۆ سەرەتا
+        </button>
+        
+        <div class="bg-black rounded-xl overflow-hidden shadow-2xl relative" style="padding-top: 56.25%;">
+            <video id="main-video-player" controls crossorigin="anonymous" class="absolute top-0 left-0 w-full h-full outline-none">
+                <source id="video-source" src="" type="video/mp4">
+                <track id="video-subtitle" label="کوردی" kind="subtitles" srclang="ku" src="" default>
+                براوزەرەکەت پشتگیری ڤیدیۆ ناکات.
+            </video>
+        </div>
+        
+        <div class="mt-6">
+            <h1 id="player-title" class="text-3xl font-bold mb-2">ناوی فیلم</h1>
+            <div class="flex gap-4 text-sm text-gray-400 mb-4">
+                <span id="player-year" class="bg-gray-800 px-2 py-1 rounded">2026</span>
+                <span id="player-imdb" class="text-yellow-500 font-bold flex items-center gap-1">⭐ 7.9</span>
+            </div>
+            <p id="player-desc" class="text-gray-300 leading-relaxed text-lg max-w-4xl"></p>
+        </div>
+    </main>
+
+    <div id="vip-modal" class="hidden fixed inset-0 bg-black/90 backdrop-blur-sm flex justify-center items-center z-50 transition-opacity">
+        <div class="bg-gray-900 border border-gray-700 p-8 rounded-2xl shadow-2xl text-center w-[90%] max-w-md transform transition-all">
+            <div class="w-16 h-16 bg-yellow-500/20 text-yellow-500 rounded-full flex items-center justify-center mx-auto mb-4">
+                <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
+            </div>
+            <h2 class="text-2xl font-bold mb-2 text-white">فیلمی VIP</h2>
+            <p class="text-gray-400 text-sm mb-6">بۆ سەیرکردنی ئەم فیلمە پێویستت بە کلیلی چالاککردنە.</p>
+            <input type="text" id="vip-key-input" class="w-full bg-gray-800 border border-gray-600 text-white p-3 mb-4 rounded-lg focus:outline-none focus:border-red-500 text-center text-lg" placeholder="کلیلەکە لێرە بنووسە...">
+            <button id="verify-key-btn" class="bg-red-600 w-full py-3 rounded-lg font-bold hover:bg-red-700 transition shadow-lg shadow-red-600/30">سەلماندن و سەیرکردن</button>
+            <button onclick="closeVipModal()" class="mt-4 text-gray-500 hover:text-white transition">داخستن</button>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
+        import { getDatabase, ref, onValue, get, update } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js";
+
+        // زانیارییەکانی فایەربەیسەکەی خۆت
+        const firebaseConfig = {
+            apiKey: "AIzaSyAn-U4aTP5LwHf9cIOdPAXp4fCMzYyrDV8",
+            authDomain: "sebartv-efccb.firebaseapp.com",
+            databaseURL: "https://sebartv-efccb-default-rtdb.firebaseio.com",
+            projectId: "sebartv-efccb",
+            storageBucket: "sebartv-efccb.firebasestorage.app",
+            messagingSenderId: "18058839830",
+            appId: "1:18058839830:web:2f4bd640d4d89c5eb77237",
+            measurementId: "G-ZKWF45BBVB"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getDatabase(app);
+
+        let currentSelectedMovie = null;
+
+        // هێنانی داتاکان لە داتابەیس
+        const moviesRef = ref(db, 'np');
+        onValue(moviesRef, (snapshot) => {
+            const moviesGrid = document.getElementById('movies-grid');
+            moviesGrid.innerHTML = ''; 
+
+            if (!snapshot.exists()) {
+                moviesGrid.innerHTML = '<div class="text-white col-span-full text-center">هیچ فیلمێک بوونی نییە.</div>';
+                return;
+            }
+
+            snapshot.forEach((childSnapshot) => {
+                const movie = childSnapshot.val();
+                
+                // ڕێکخستنی نیشانەی سەر پۆستەرەکان
+                const subtitleBadge = movie.hasSubtitle ? `<div class="absolute bottom-2 right-2 bg-black/80 backdrop-blur text-white text-[10px] px-2 py-1 rounded shadow">ژێرنووس</div>` : '';
+                const typeColor = movie.badge_text === 'VIP' ? 'bg-gradient-to-r from-yellow-600 to-yellow-400 text-black' : 'bg-green-600 text-white';
+                const typeBadge = `<div class="absolute top-2 right-2 ${typeColor} text-xs font-bold px-2 py-1 rounded shadow-lg">${movie.badge_text}</div>`;
+
+                // دروستکردنی کارتی فیلم
+                const movieElement = document.createElement('div');
+                movieElement.className = "bg-gray-800 rounded-xl overflow-hidden cursor-pointer poster-hover transition-transform duration-300 transform hover:-translate-y-2 hover:shadow-2xl hover:shadow-red-900/20 group";
+                
+                movieElement.innerHTML = `
+                    <div class="relative aspect-[2/3]">
+                        <img src="${movie.image}" alt="${movie.title}" class="w-full h-full object-cover transition duration-500 group-hover:scale-110" loading="lazy">
+                        <div class="absolute inset-0 bg-gradient-to-t from-gray-900 via-transparent to-transparent"></div>
+                        ${typeBadge}
+                        ${subtitleBadge}
+                        <div class="play-overlay absolute inset-0 bg-black/50 opacity-0 transition-opacity duration-300 flex justify-center items-center backdrop-blur-sm">
+                            <div class="bg-red-600 rounded-full p-4 transform scale-75 group-hover:scale-100 transition-transform duration-300 shadow-lg shadow-red-600/50">
+                                <svg class="w-8 h-8 text-white ml-1" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd"></path></svg>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="p-3">
+                        <h3 class="font-bold text-sm truncate text-gray-100">${movie.title}</h3>
+                        <div class="flex justify-between items-center text-[11px] text-gray-400 mt-2">
+                            <span class="bg-gray-700 px-1.5 py-0.5 rounded">${movie.year}</span>
+                            <span class="text-yellow-500 font-medium">★ ${movie.imbd}</span>
+                        </div>
+                    </div>
+                `;
+
+                // کاتێک کرتە لە فیلمەکە دەکرێت
+                movieElement.onclick = () => handleMovieClick(movie);
+                moviesGrid.appendChild(movieElement);
+            });
+        });
+
+        // کۆنتڕۆڵکردنی کرتەکردن
+        function handleMovieClick(movie) {
+            currentSelectedMovie = movie;
+            if (movie.badge_text === 'VIP') {
+                document.getElementById('vip-modal').classList.remove('hidden');
+                document.getElementById('vip-key-input').value = ''; // خاوێنکردنەوەی بۆشاییەکە
+            } else {
+                openPlayer(movie);
+            }
+        }
+
+        // پشکنینی کلیلی VIP
+        document.getElementById('verify-key-btn').addEventListener('click', async () => {
+            const keyInput = document.getElementById('vip-key-input').value.trim();
+            const btn = document.getElementById('verify-key-btn');
+            
+            if (!keyInput) {
+                alert("تکایە کلیلەکە داخڵ بکە!");
+                return;
+            }
+
+            // گۆڕینی دوگمەکە بۆ نیشاندانی پرۆسە
+            btn.innerHTML = "چاوەڕێ بە...";
+            btn.disabled = true;
+
+            try {
+                const keyRef = ref(db, `activation_keys/${keyInput}`);
+                const snapshot = await get(keyRef);
+
+                if (snapshot.exists()) {
+                    const keyData = snapshot.val();
+                    if (keyData.used === false) {
+                        // کلیلەکە ڕاستە
+                        await update(keyRef, { used: true });
+                        closeVipModal();
+                        openPlayer(currentSelectedMovie);
+                    } else {
+                        alert("ببورە، ئەم کلیلە پێشتر بەکارهاتووە.");
+                    }
+                } else {
+                    alert("ئەم کلیلە بوونی نییە یان هەڵەیە!");
+                }
+            } catch (error) {
+                alert("کێشەیەک ڕوویدا لە پەیوەندیکردن بە داتابەیس.");
+            } finally {
+                btn.innerHTML = "سەلماندن و سەیرکردن";
+                btn.disabled = false;
+            }
+        });
+
+        // کردنەوەی پەڕەی پلەیەر و لێدانی ڤیدیۆ
+        function openPlayer(movie) {
+            document.getElementById('home-page').classList.add('hidden');
+            document.getElementById('player-page').classList.remove('hidden');
+            
+            // پڕکردنەوەی زانیارییەکان
+            document.getElementById('player-title').innerText = movie.title;
+            document.getElementById('player-year').innerText = movie.year;
+            document.getElementById('player-imdb').innerText = "⭐ " + movie.imbd;
+            document.getElementById('player-desc').innerText = movie.description || '';
+
+            // ڕێکخستنی ڤیدیۆ و ژێرنووس
+            const videoPlayer = document.getElementById('main-video-player');
+            const videoSource = document.getElementById('video-source');
+            const videoSubtitle = document.getElementById('video-subtitle');
+
+            videoSource.src = movie.url;
+            
+            if (movie.hasSubtitle && movie.subtitleKurdish) {
+                videoSubtitle.src = movie.subtitleKurdish;
+                videoSubtitle.default = true;
+            } else {
+                videoSubtitle.src = "";
+            }
+
+            videoPlayer.load(); // بۆ ئەوەی ڤیدیۆ نوێیەکە بخوێنێتەوە
+            videoPlayer.play().catch(e => console.log("Play interrupted or requires interaction", e));
+            
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // گەڕانەوە بۆ لاپەڕەی سەرەکی و وەستاندنی ڤیدیۆ
+        window.showHomePage = function() {
+            document.getElementById('player-page').classList.add('hidden');
+            document.getElementById('home-page').classList.remove('hidden');
+            
+            const videoPlayer = document.getElementById('main-video-player');
+            videoPlayer.pause();
+            videoPlayer.currentTime = 0; // گەڕانەوە بۆ سەرەتای ڤیدیۆکە
+            
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        window.closeVipModal = function() {
+            document.getElementById('vip-modal').classList.add('hidden');
+        }
+    </script>
+</body>
+</html>
